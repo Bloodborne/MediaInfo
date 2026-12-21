@@ -1,0 +1,277 @@
+name: Build macOS Cocoa App
+
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: Target architecture
+        required: false
+        default: universal
+        type: choice
+        options:
+          - universal
+          - arm64
+          - x86_64
+  push:
+    branches:
+      - master
+    paths:
+      - '.github/workflows/build-macos-cocoa.yml'
+      - 'Source/GUI/Cocoa/**'
+      - 'Source/Resource/**'
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos-cocoa:
+    name: Build macOS Cocoa (${{ inputs.arch || 'universal' }})
+    runs-on: macos-26
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+
+    steps:
+      - name: Checkout MediaInfo
+        uses: actions/checkout@v6
+        with:
+          path: MediaInfo
+
+      - name: Checkout brotli
+        uses: actions/checkout@v6
+        with:
+          repository: MediaArea/brotli
+          path: brotli
+
+      - name: Checkout ZenLib
+        uses: actions/checkout@v6
+        with:
+          repository: MediaArea/ZenLib
+          path: ZenLib
+
+      - name: Checkout MediaInfoLib
+        uses: actions/checkout@v6
+        with:
+          repository: MediaArea/MediaInfoLib
+          path: MediaInfoLib
+
+      - name: Install build tools
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+          HOMEBREW_NO_REQUIRE_TAP_TRUST: 1
+        run: |
+          TOOLS=""
+          command -v cmake >/dev/null 2>&1 || TOOLS="${TOOLS} cmake"
+          command -v ninja >/dev/null 2>&1 || TOOLS="${TOOLS} ninja"
+          if [ -n "${TOOLS}" ]; then
+            brew install ${TOOLS}
+          fi
+          xcodebuild -version
+          cmake --version
+          ninja --version
+
+      - name: Configure build variables
+        id: vars
+        run: |
+          ARCH_MODE="${{ inputs.arch || 'universal' }}"
+          case "${ARCH_MODE}" in
+            universal)
+              CMAKE_ARCHS="arm64;x86_64"
+              XCODE_ARCHS="arm64 x86_64"
+              ;;
+            arm64)
+              CMAKE_ARCHS="arm64"
+              XCODE_ARCHS="arm64"
+              ;;
+            x86_64)
+              CMAKE_ARCHS="x86_64"
+              XCODE_ARCHS="x86_64"
+              ;;
+            *)
+              echo "::error::Unsupported arch: ${ARCH_MODE}"
+              exit 1
+              ;;
+          esac
+
+          VERSION="$(tr -d '[:space:]' < MediaInfo/Project/version.txt)"
+          DEPS_DIR="${RUNNER_TEMP}/deps"
+          BUILD_DIR="${RUNNER_TEMP}/build"
+
+          echo "arch_mode=${ARCH_MODE}" >> "${GITHUB_OUTPUT}"
+          echo "cmake_archs=${CMAKE_ARCHS}" >> "${GITHUB_OUTPUT}"
+          echo "xcode_archs=${XCODE_ARCHS}" >> "${GITHUB_OUTPUT}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "deps_dir=${DEPS_DIR}" >> "${GITHUB_OUTPUT}"
+          echo "build_dir=${BUILD_DIR}" >> "${GITHUB_OUTPUT}"
+          echo "dmg_name=MediaInfo_Cocoa_${VERSION}_macOS_${ARCH_MODE}.dmg" >> "${GITHUB_OUTPUT}"
+
+      - name: Build static brotli
+        run: |
+          cmake -G Ninja \
+            -S brotli \
+            -B "${{ steps.vars.outputs.build_dir }}/brotli" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DBROTLI_BUILD_TOOLS=OFF \
+            -DBROTLI_DISABLE_TESTS=ON \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+            -DCMAKE_OSX_ARCHITECTURES="${{ steps.vars.outputs.cmake_archs }}" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET}" \
+            -DCMAKE_INSTALL_PREFIX="${{ steps.vars.outputs.deps_dir }}" \
+            -DCMAKE_INSTALL_LIBDIR=lib
+          cmake --build "${{ steps.vars.outputs.build_dir }}/brotli"
+          cmake --install "${{ steps.vars.outputs.build_dir }}/brotli"
+
+      - name: Build static ZenLib
+        run: |
+          cmake -G Ninja \
+            -S ZenLib/Project/CMake \
+            -B "${{ steps.vars.outputs.build_dir }}/zenlib" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+            -DCMAKE_OSX_ARCHITECTURES="${{ steps.vars.outputs.cmake_archs }}" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET}" \
+            -DCMAKE_INSTALL_PREFIX="${{ steps.vars.outputs.deps_dir }}" \
+            -DCMAKE_INSTALL_LIBDIR=lib
+          cmake --build "${{ steps.vars.outputs.build_dir }}/zenlib"
+          cmake --install "${{ steps.vars.outputs.build_dir }}/zenlib"
+
+      - name: Build shared MediaInfoLib (libmediainfo.dylib)
+        env:
+          PKG_CONFIG_PATH: "${{ steps.vars.outputs.deps_dir }}/lib/pkgconfig"
+        run: |
+          cmake -G Ninja \
+            -S MediaInfoLib/Project/CMake \
+            -B "${{ steps.vars.outputs.build_dir }}/mediainfolib" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=ON \
+            -DBUILD_BROTLI=OFF \
+            -DBUILD_ZLIB=OFF \
+            -DBUILD_ZENLIB=OFF \
+            -DCMAKE_IGNORE_PREFIX_PATH="/opt/homebrew;/usr/local" \
+            -DCMAKE_PREFIX_PATH="${{ steps.vars.outputs.deps_dir }}" \
+            -DCMAKE_OSX_ARCHITECTURES="${{ steps.vars.outputs.cmake_archs }}" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET}" \
+            -DCMAKE_INSTALL_PREFIX="${{ steps.vars.outputs.deps_dir }}" \
+            -DCMAKE_INSTALL_LIBDIR=lib
+          cmake --build "${{ steps.vars.outputs.build_dir }}/mediainfolib"
+          cmake --install "${{ steps.vars.outputs.build_dir }}/mediainfolib"
+
+      - name: Prepare Cocoa project resources
+        run: |
+          DYLIB_SRC="$(find "${{ steps.vars.outputs.deps_dir }}/lib" -name 'libmediainfo*.dylib' -type f | sort | head -n 1)"
+          if [ -z "${DYLIB_SRC}" ]; then
+            echo "::error::libmediainfo.dylib not found under ${{ steps.vars.outputs.deps_dir }}/lib"
+            exit 1
+          fi
+
+          cp "${DYLIB_SRC}" MediaInfo/Source/GUI/Cocoa/libmediainfo.dylib
+          install_name_tool -id @executable_path/../Resources/libmediainfo.dylib MediaInfo/Source/GUI/Cocoa/libmediainfo.dylib
+
+          echo "=== libmediainfo.dylib architectures ==="
+          lipo -archs MediaInfo/Source/GUI/Cocoa/libmediainfo.dylib
+          echo "=== libmediainfo.dylib linked libraries ==="
+          otool -L MediaInfo/Source/GUI/Cocoa/libmediainfo.dylib
+
+          if otool -L MediaInfo/Source/GUI/Cocoa/libmediainfo.dylib | grep -qE '/opt/homebrew/|/usr/local/'; then
+            echo "::error::libmediainfo.dylib unexpectedly links to Homebrew/local libraries"
+            exit 1
+          fi
+
+          if ! nm -gU MediaInfo/Source/GUI/Cocoa/libmediainfo.dylib | grep -q 'MediaInfoList_New'; then
+            echo "::error::MediaInfoList_New symbol missing in libmediainfo.dylib"
+            exit 1
+          fi
+
+          rm -rf MediaInfo/Source/GUI/Cocoa/Plugin
+          cp -R MediaInfo/Source/Resource/Plugin MediaInfo/Source/GUI/Cocoa/Plugin
+
+          cd MediaInfo/Source/GUI/Cocoa
+          chmod +x copy_locales.sh
+          ./copy_locales.sh
+
+          test -f English.lproj/lang.csv
+          test -f zh-Hans.lproj/MainMenu.xib
+
+      - name: Build Cocoa app with Xcode
+        run: |
+          xcodebuild \
+            -project MediaInfo/Source/GUI/Cocoa/MediaInfo.xcodeproj \
+            -scheme MediaInfo \
+            -configuration Release \
+            -derivedDataPath "${RUNNER_TEMP}/DerivedData" \
+            ARCHS="${{ steps.vars.outputs.xcode_archs }}" \
+            ONLY_ACTIVE_ARCH=NO \
+            MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET}" \
+            APP_VERSION="${{ steps.vars.outputs.version }}" \
+            CURRENT_PROJECT_VERSION="${{ steps.vars.outputs.version }}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Sign (ad-hoc) and verify app bundle
+        run: |
+          APP_PATH="${RUNNER_TEMP}/DerivedData/Build/Products/Release/MediaInfo.app"
+          if [ ! -d "${APP_PATH}" ]; then
+            echo "::error::MediaInfo.app not found at ${APP_PATH}"
+            exit 1
+          fi
+
+          install_name_tool -id @executable_path/../Resources/libmediainfo.dylib "${APP_PATH}/Contents/Resources/libmediainfo.dylib"
+          codesign --force --sign - --timestamp=none "${APP_PATH}/Contents/Resources/libmediainfo.dylib"
+          codesign --force --deep --sign - --timestamp=none "${APP_PATH}"
+          codesign --verify --deep --strict --verbose=2 "${APP_PATH}"
+
+          echo "=== MediaInfo binary architectures ==="
+          lipo -archs "${APP_PATH}/Contents/MacOS/MediaInfo"
+          echo "=== MediaInfo binary linked libraries ==="
+          otool -L "${APP_PATH}/Contents/MacOS/MediaInfo"
+
+          if otool -L "${APP_PATH}/Contents/MacOS/MediaInfo" | grep -qE '/opt/homebrew/|/usr/local/'; then
+            echo "::error::MediaInfo binary unexpectedly links to Homebrew/local libraries"
+            exit 1
+          fi
+
+      - name: Package DMG
+        run: |
+          APP_PATH="${RUNNER_TEMP}/DerivedData/Build/Products/Release/MediaInfo.app"
+          STAGING_DIR="${RUNNER_TEMP}/dmg-staging"
+          DMG_NAME="${{ steps.vars.outputs.dmg_name }}"
+
+          rm -rf "${STAGING_DIR}" dist
+          mkdir -p "${STAGING_DIR}" dist
+          cp -R "${APP_PATH}" "${STAGING_DIR}/MediaInfo.app"
+          ln -s /Applications "${STAGING_DIR}/Applications"
+
+          hdiutil create \
+            -volname "MediaInfo" \
+            -srcfolder "${STAGING_DIR}" \
+            -ov \
+            -format UDZO \
+            "dist/${DMG_NAME}"
+
+          shasum -a 256 "dist/${DMG_NAME}" > "dist/${DMG_NAME}.sha256"
+          ls -lh dist/
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MediaInfo-macOS-Cocoa-${{ steps.vars.outputs.arch_mode }}
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Create GitHub Release (on version tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "${TAG}" --repo "${REPO}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist/* --repo "${REPO}" --clobber
+          else
+            gh release create "${TAG}" dist/* --repo "${REPO}" --title "MediaInfo Cocoa ${TAG}" --generate-notes
+          fi
