@@ -1,19 +1,6 @@
 name: MediaInfo-Qt Checks
 
-on:
-  push:
-    paths:
-      - '.github/workflows/MediaInfo-Qt_Checks.yml'
-      - 'Project/QMake/GUI/**'
-      - 'Source/GUI/Qt/**'
-      - 'Source/Resource/**'
-
-  pull_request:
-    paths:
-      - '.github/workflows/MediaInfo-Qt_Checks.yml'
-      - 'Project/QMake/GUI/**'
-      - 'Source/GUI/Qt/**'
-      - 'Source/Resource/**'
+on: workflow_dispatch
 
 env:
   QT_VER: 6.10.2

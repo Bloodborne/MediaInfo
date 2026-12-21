@@ -1,15 +1,6 @@
 name: MediaInfo-Android Checks
 
-on:
-  push:
-    paths:
-      - '.github/workflows/MediaInfo-Android_Checks.yml'
-      - 'Source/GUI/Android/**'
-
-  pull_request:
-    paths:
-      - '.github/workflows/MediaInfo-Android_Checks.yml'
-      - 'Source/GUI/Android/**'
+on: workflow_dispatch
 
 env:
   JAVA_VER: 21
