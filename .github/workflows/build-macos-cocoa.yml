@@ -11,16 +11,6 @@ on:
         options:
           - macos-15
           - macos-26
-          - macos-26-intel
-      arch:
-        description: Target architecture
-        required: false
-        default: universal
-        type: choice
-        options:
-          - universal
-          - arm64
-          - x86_64
   push:
     branches:
       - master
@@ -40,7 +30,7 @@ permissions:
 
 jobs:
   build-macos-cocoa:
-    name: Build macOS Cocoa (${{ inputs.arch || 'universal' }} / ${{ inputs.runner || 'macos-15' }})
+    name: Build macOS Cocoa (arm64 / ${{ inputs.runner || 'macos-15' }})
     runs-on: ${{ inputs.runner || 'macos-15' }}
     env:
       MACOSX_DEPLOYMENT_TARGET: '11.0'
@@ -88,25 +78,9 @@ jobs:
       - name: Configure build variables
         id: vars
         run: |
-          ARCH_MODE="${{ inputs.arch || 'universal' }}"
-          case "${ARCH_MODE}" in
-            universal)
-              CMAKE_ARCHS="arm64;x86_64"
-              XCODE_ARCHS="arm64 x86_64"
-              ;;
-            arm64)
-              CMAKE_ARCHS="arm64"
-              XCODE_ARCHS="arm64"
-              ;;
-            x86_64)
-              CMAKE_ARCHS="x86_64"
-              XCODE_ARCHS="x86_64"
-              ;;
-            *)
-              echo "::error::Unsupported arch: ${ARCH_MODE}"
-              exit 1
-              ;;
-          esac
+          ARCH_MODE="arm64"
+          CMAKE_ARCHS="arm64"
+          XCODE_ARCHS="arm64"
 
           VERSION="$(tr -d '[:space:]' < MediaInfo/Project/version.txt)"
           DEPS_DIR="${RUNNER_TEMP}/deps"

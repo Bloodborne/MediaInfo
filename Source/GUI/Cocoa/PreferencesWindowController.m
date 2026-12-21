@@ -243,7 +243,9 @@ static PreferencesWindowController *prefsCtrl = nil;
 	subscribeFrame.origin.y = round(NSMidY(premiumFrame) - NSHeight(subscribeFrame) / 2);
 	subscribeButton.frame = subscribeFrame;
 
-	CGFloat textSizeY = NSMinY(premiumFrame) - columnGap - rowHeight;
+	CGFloat textSizeY = [premiumFeatureLabel isHidden]
+		? viewY - columnGap - rowHeight
+		: NSMinY(premiumFrame) - columnGap - rowHeight;
 	LayoutPreferenceRow(textSizeLabel, textSizeCombo, margin, labelWidth, textSizeY, rowHeight);
 }
 
@@ -332,9 +334,10 @@ static PreferencesWindowController *prefsCtrl = nil;
 
 - (void)enableSubscription {
     [viewCombo setEnabled:YES];
+    [premiumFeatureLabel setHidden:YES];
     [subscribeButton setEnabled:NO];
     [subscribeButton setHidden:YES];
-
+    [self layoutGeneralPreferences];
 }
 - (IBAction)graphAdmShowTrackUIDsClicked:(id)sender {
     BOOL newGraphAdmShowTrackUIDs = [graphAdmShowTrackUIDs state]==NSControlStateValueOn?TRUE:FALSE;

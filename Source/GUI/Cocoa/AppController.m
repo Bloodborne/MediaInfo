@@ -33,25 +33,10 @@
 	filesToOpenAtStart = nil;
 	wc = nil;
 
-    if (@available(macOS 10.9, *)) {
-        subscriptionManager = [SubscriptionManager shared];
-        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(didChangeExternally) name:NSUbiquitousKeyValueStoreDidChangeExternallyNotification object:[NSUbiquitousKeyValueStore defaultStore]];
-
-        [[NSUbiquitousKeyValueStore defaultStore] synchronize];
-        [subscriptionManager parseSubscriptions];
-
-        [[SKPaymentQueue defaultQueue] addTransactionObserver:self];
-    }
-    else {
-        subscriptionManager=nil;
-    }
+    subscriptionManager = [SubscriptionManager shared];
 }
 
 - (void)dealloc {
-    if (@available(macOS 10.9, *)) {
-        [[SKPaymentQueue defaultQueue] removeTransactionObserver:self];
-    }
-
 	[filesToOpenAtStart release];
 	[wc release];
 	[super dealloc];
@@ -95,21 +80,6 @@
 		wc = [[MyWindowController alloc] initWithWindowNibName:@"MyWindow"];
 		[[wc window] registerForDraggedTypes:[NSArray arrayWithObjects:NSFilenamesPboardType,nil]];
 		[[wc window] makeKeyAndOrderFront:self];
-
-        if (@available(macOS 10.9, *)) {
-            if(subscriptionManager.shouldNotifyUserForSubscriptionEnd) {
-                NSAlert *alert = [
-                    NSAlert alertWithMessageText:NSLocalizedString(@"Your subscription has just ended.", @"Subscription Ended") defaultButton:NSLocalizedString(@"Renew", @"Renew") alternateButton:NSLocalizedString(@"Close", @"Close") otherButton:nil informativeTextWithFormat:NSLocalizedString(@"Renew subscription?", @"Renew subscription?")];
-                if([alert runModal] == NSModalResponseOK) {
-                    [self openSubscribePanel:nil];
-                }
-                [subscriptionManager userNotifiedForSubscriptionEnd];
-            }
-
-            if(subscriptionManager.shouldNotifyUserForSubscription) {
-                [self openSubscribePanel:nil];
-            }
-        }
 
 		if(filesToOpenAtStart) {
 			[wc processFiles:filesToOpenAtStart];

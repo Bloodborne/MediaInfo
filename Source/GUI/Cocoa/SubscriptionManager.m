@@ -58,29 +58,11 @@ static NSString *_subscriptionPurchaseFailedNotification = @"net.mediaarea.media
     _request = nil;
     _subscription = nil;
     _lifetimeSubscription = nil;
-    _subscriptionEndDate = nil;
-    _subscriptionActive = NO;
-    _isLifetime = NO;
-
-    [self requestSubscriptionDetails];
-    [self parseSubscriptions];
-
+    _subscriptionEndDate = [[NSDate distantFuture] retain];
+    _subscriptionActive = YES;
+    _isLifetime = YES;
     _shouldNotifyUserForSubscription = NO;
-    NSInteger launchCount = [[NSUserDefaults standardUserDefaults]integerForKey:@"launchCount"];
-    if(!_isLifetime && launchCount == 10 && !_subscriptionEndDate) {
-        _shouldNotifyUserForSubscription = YES;
-    }
-
-    [[NSUserDefaults standardUserDefaults] setInteger:launchCount + 1 forKey:@"launchCount"];
-
     _shouldNotifyUserForSubscriptionEnd = NO;
-    if(!_isLifetime && _subscriptionEndDate && [_subscriptionEndDate isLessThan:[NSDate date]]) {
-    NSDate *subscriptionEndNotificationDate = [[NSUserDefaults standardUserDefaults] objectForKey:@"subscriptionEndNotificationDate"];
-
-        if(!subscriptionEndNotificationDate || [subscriptionEndNotificationDate isLessThan:_subscriptionEndDate]) {
-            _shouldNotifyUserForSubscriptionEnd = YES;
-        }
-    }
 
     return self;
 }
@@ -105,37 +87,11 @@ static NSString *_subscriptionPurchaseFailedNotification = @"net.mediaarea.media
 }
 
 -(NSArray *)subscriptions {
-    NSMutableSet *toReturn = [[[NSMutableSet alloc] init] autorelease];
-
-    NSArray *local = [[NSUserDefaults standardUserDefaults] arrayForKey:@"subscriptions"];
-
-    if(local) {
-        [toReturn addObjectsFromArray:local];
-    }
-
-    NSArray *remote = [[NSUbiquitousKeyValueStore defaultStore] arrayForKey:@"subscriptions"];
-
-    if(remote) {
-        [toReturn addObjectsFromArray:remote];
-    }
-
-    if([[toReturn allObjects] isNotEqualTo:local]) {
-        [[NSUserDefaults standardUserDefaults] setObject:[toReturn allObjects] forKey:@"subscriptions"];
-    }
-
-    if([[toReturn allObjects] isNotEqualTo:remote]) {
-        [[NSUbiquitousKeyValueStore defaultStore] setObject:[toReturn allObjects] forKey:@"subscriptions"];
-    }
-
-    return [toReturn allObjects];
+    return @[];
 }
 
 -(void)requestSubscriptionDetails {
-    if(!_request) {
-        _request = [[SKProductsRequest alloc] initWithProductIdentifiers:[NSSet setWithObjects:SKU, lifetimeSKU, nil]];
-        _request.delegate = self;
-        [_request start];
-    }
+    // StoreKit disabled in standalone open-source build.
 }
 
 -(void)purchaseSubscription:(SKProduct *)product {
@@ -154,38 +110,10 @@ static NSString *_subscriptionPurchaseFailedNotification = @"net.mediaarea.media
 }
 
 -(void)parseSubscriptions {
-    NSDate *end = [NSDate dateWithTimeIntervalSince1970:0];
-
-    NSArray *descriptors = [NSArray arrayWithObject:[NSSortDescriptor sortDescriptorWithKey:@"date" ascending:YES]];
-    for(NSDictionary *subscription in [[self subscriptions] sortedArrayUsingDescriptors:descriptors]) {
-        if([subscription[@"product"] isEqualToString:SKU]) {
-            NSDate *new = subscription[@"date"];
-            NSInteger quantity = [subscription[@"quantity"] integerValue];
-
-            if([new isGreaterThan:end]) {
-                end = [[NSCalendar currentCalendar] dateByAddingUnit:NSCalendarUnitYear value:quantity toDate:new options:0];
-            }
-            else {
-                end = [[NSCalendar currentCalendar] dateByAddingUnit:NSCalendarUnitYear value:quantity toDate:end options:0];
-            }
-        }
-        else if([subscription[@"product"] isEqualToString:lifetimeSKU]) {
-            end = [NSDate distantFuture];
-            _isLifetime = YES;
-        }
-    }
-
-    if([end isGreaterThan:[NSDate dateWithTimeIntervalSince1970:0]]) {
-        _subscriptionEndDate = end;
-
-        if([end isGreaterThanOrEqualTo:[NSDate date]]) {
-            BOOL oldSubscriptionState = _subscriptionActive;
-            _subscriptionActive = YES;
-
-            if(!oldSubscriptionState) {
-                [[NSNotificationCenter defaultCenter] postNotificationName:_subscriptionStateChangedNotification object:self userInfo:nil];
-            }
-        }
+    _isLifetime = YES;
+    _subscriptionActive = YES;
+    if(!_subscriptionEndDate) {
+        _subscriptionEndDate = [[NSDate distantFuture] retain];
     }
 }
 

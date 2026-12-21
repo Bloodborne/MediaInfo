@@ -132,7 +132,14 @@ NSString* TextKindToNSString(ViewMenu_Kind kind)
             if(main && main.submenu) {
                 NSMenuItem *item = [main.submenu itemWithTag:kSubscribeMenuItemTag];
                 if(item) {
-                    [item setHidden:NO];
+                    [item setHidden:YES];
+                }
+            }
+            for (NSMenuItem *topItem in menu.itemArray) {
+                for (NSMenuItem *subItem in topItem.submenu.itemArray) {
+                    if (subItem.action == @selector(openSubscriptionReportPanel:)) {
+                        [subItem setHidden:YES];
+                    }
                 }
             }
         }
@@ -510,7 +517,14 @@ NSString* TextKindToNSString(ViewMenu_Kind kind)
         if(main && main.submenu) {
             NSMenuItem *item = [main.submenu itemWithTag:kSubscribeMenuItemTag];
             if(item) {
-                [item setTitle:NSLocalizedString(@"Manage Subscription", @"Manage Subscription")];
+                [item setHidden:YES];
+            }
+        }
+        for (NSMenuItem *topItem in menu.itemArray) {
+            for (NSMenuItem *subItem in topItem.submenu.itemArray) {
+                if (subItem.action == @selector(openSubscriptionReportPanel:)) {
+                    [subItem setHidden:YES];
+                }
             }
         }
 
